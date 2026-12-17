@@ -84,3 +84,29 @@ Default CI budgets in `scripts/ci_load_gate.py`:
 - Batch ingestion p95 `< 150 ms`
 - Cached KPI read p95 `< 15 ms`
 - MV refresh + cache invalidation convergence `<= 2500 ms`
+
+
+## Quickstart (VS Code / No Docker Required)
+
+1. **Create Python virtual environment & install backend dependencies**
+   ```powershell
+   cd backend
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   cd ..
+   ```
+
+2. **Install Angular frontend dependencies**
+   ```powershell
+   cd frontend
+   npm install
+   cd ..
+   ```
+
+3. **Start both servers (`LOCAL_DEV_MODE=true`)**
+   ```powershell
+   .\start-local.ps1
+   ```
+   - **Partner Portal UI:** `http://localhost:4200/` (Demo Key: `acme_live_partner_secret_key_998877`)
+   - **FastAPI Backend:** `http://127.0.0` and `http://127.0.0`
