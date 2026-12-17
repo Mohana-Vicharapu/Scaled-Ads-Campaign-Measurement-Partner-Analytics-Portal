@@ -1,0 +1,82 @@
+# .github/workflows/ci.yml
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  verify-backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ads_user
+          POSTGRES_PASSWORD: ads_pass
+          POSTGRES_DB: ads_analytics
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+
+    env:
+      DATABASE_URL: postgresql://ads_user:ads_pass@localhost:5432/ads_analytics
+      REDIS_URL: redis://localhost:6379/0
+      PYTHONPATH: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r backend/requirements-dev.txt
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Apply database schema
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/schema.sql
+
+      - name: Lint with Ruff
+        run: ruff check backend/ scripts/
+
+      - name: Run unit & integration tests
+        run: pytest backend/tests/ -v
+
+      - name: Run p95 latency & MV staleness budget gate
+        env:
+          RATE_LIMIT_PER_MIN: "5000"
+          ASYNC_MV_REFRESH: "true"
+          P95_INGEST_BUDGET_MS: "150.0"
+          P95_READ_BUDGET_MS: "15.0"
+          MAX_MV_REFRESH_MS: "2500.0"
+        run: |
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID" EXIT
+          for i in $(seq 1 20); do
+            curl -sf http://127.0.0.1:8000/v1/health >/dev/null && break
+            sleep 0.5
+          done
+          python scripts/ci_load_gate.py
+
+  verify-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install & build Angular portal
+        working-directory: frontend
+        run: |
+          npm install
+          npm run build -- --configuration production

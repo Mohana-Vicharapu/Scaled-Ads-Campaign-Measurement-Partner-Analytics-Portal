@@ -1,0 +1,48 @@
+# observability/prometheus-alerts.yml
+groups:
+  - name: ads-analytics-portal-slos
+    rules:
+      - alert: AnalyticsReadLatencyHigh
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_request_duration_seconds_bucket{handler="/v1/analytics/kpis"}[5m])) by (le)
+          ) > 0.050
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "KPI endpoint p95 latency exceeds 50ms"
+          description: "95th percentile latency on /v1/analytics/kpis has been above 50ms for 3 minutes (current: {{ $value }}s). Check Redis cache hit ratio or PostgreSQL pool saturation."
+
+      - alert: IngestionServerErrorsDetected
+        expr: |
+          sum(rate(http_requests_total{handler="/v1/events/batch", status=~"5.."}[5m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "5xx errors on /v1/events/batch ingestion pipeline"
+          description: "Partner event ingestion is returning 5xx responses. Check PostgreSQL partition coverage and materialized view lock contention."
+
+      - alert: PartnerRateLimitSpike
+        expr: |
+          sum(rate(http_requests_total{status="429"}[5m])) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sustained 429 sliding-window rate limiting"
+          description: "More than 5 requests/sec are hitting the Redis sliding-window rate limiter. Verify whether a partner retry loop is misconfigured."
+
+      - alert: DatabasePoolExhaustionRisk
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{handler="/v1/events/batch", le="0.5"}[5m]))
+          /
+          sum(rate(http_request_duration_seconds_count{handler="/v1/events/batch"}[5m])) < 0.90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Batch ingestion falling below 90% under-500ms SLO"
+          description: "CONCURRENTLY refreshing mv_advertiser_kpi_summary synchronously on every batch write may be saturating workers; enable ASYNC_MV_REFRESH=true with mv_refresher."

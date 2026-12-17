@@ -1,0 +1,58 @@
+# docker-compose.yml
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ads_user
+      POSTGRES_PASSWORD: ads_pass
+      POSTGRES_DB: ads_analytics
+    ports: ["5432:5432"]
+    volumes:
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ads_user -d ads_analytics"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://ads_user:ads_pass@postgres:5432/ads_analytics
+      REDIS_URL: redis://redis:6379/0
+      API_KEY_PEPPER: replace-with-32-byte-secret-in-prod
+      ASYNC_MV_REFRESH: "true"
+    ports: ["8000:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  mv-refresher:
+    build: ./backend
+    command: ["python", "-m", "app.workers.mv_refresher"]
+    environment:
+      DATABASE_URL: postgresql://ads_user:ads_pass@postgres:5432/ads_analytics
+      REDIS_URL: redis://redis:6379/0
+      MV_REFRESH_DEBOUNCE_SECONDS: "10"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    ports: ["4200:8080"]
+    depends_on:
+      - backend

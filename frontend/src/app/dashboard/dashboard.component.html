@@ -1,0 +1,549 @@
+<div class="app-wrapper">
+  <!-- Sticky Executive Topbar -->
+  <nav class="navbar" aria-label="Primary Navigation">
+    <div class="nav-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <rect width="28" height="28" rx="8" fill="url(#adpulse-grad)" />
+            <path d="M7 18.5L11.8 13.5L15.2 16.5L21 9.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="21" cy="9.5" r="2" fill="#93C5FD" />
+            <defs>
+              <linearGradient id="adpulse-grad" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#1D4ED8" />
+                <stop offset="1" stop-color="#0F766E" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">AdPulse</span>
+          <span class="brand-sub">Partner Measurement Portal</span>
+        </div>
+      </div>
+
+      <div class="nav-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          class="nav-tab"
+          [class.active]="activeTab() === 'overview'"
+          (click)="setTab('overview')"
+        >
+          Executive Portal
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="nav-tab"
+          [class.active]="activeTab() === 'ingestion'"
+          (click)="setTab('ingestion')"
+        >
+          Ingestion &amp; Idempotency
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="nav-tab"
+          [class.active]="activeTab() === 'architecture'"
+          (click)="setTab('architecture')"
+        >
+          System Architecture
+        </button>
+      </div>
+
+      <div class="nav-right">
+        <div class="status-pill" [class.sandbox]="store.sandboxMode()">
+          <span class="status-dot"></span>
+          <span>{{ store.sandboxMode() ? 'Interactive Sandbox' : 'Live FastAPI + Redis' }}</span>
+        </div>
+        <a class="creator-chip" href="mailto:{{ creatorEmail }}" title="Creator: {{ creatorName }}">
+          <span class="avatar">{{ creatorName[0] }}</span>
+          <span class="creator-chip-text">{{ creatorName }}</span>
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="portal-shell">
+    <!-- Hero Executive Header + Controls -->
+    <section class="hero-card">
+      <div class="hero-main">
+        <div class="hero-copy">
+          <div class="eyebrow-row">
+            <span class="eyebrow-badge">Production Attribution Engine v1.0</span>
+            <span class="account-pill">{{ store.accountName() }}</span>
+          </div>
+          <h1>Scaled Ads Measurement &amp; Partner Analytics</h1>
+          <p class="hero-subtitle">
+            Exact <code class="mono">NUMERIC(14,4)</code> billing attribution, Redis Lua sliding-window protection,
+            and automated Sample Ratio Mismatch (<code class="mono">&alpha;<sub>SRM</sub> = 0.001</code>) experiment gating.
+          </p>
+        </div>
+
+        <div class="controls-panel">
+          <div class="input-group">
+            <label for="apiKeyInput">Partner X-API-Key</label>
+            <div class="key-input-wrap">
+              <input
+                id="apiKeyInput"
+                [type]="showApiKey() ? 'text' : 'password'"
+                [(ngModel)]="apiKeyInput"
+                placeholder="Enter X-API-Key"
+                class="mono"
+              />
+              <button type="button" class="icon-btn" (click)="toggleKeyVisibility()" [title]="showApiKey() ? 'Hide key' : 'Show key'">
+                {{ showApiKey() ? 'Hide' : 'Show' }}
+              </button>
+              <button type="button" class="ghost-btn" (click)="useDemoKey()">Demo Key</button>
+            </div>
+          </div>
+
+          <div class="filter-actions">
+            <div class="channel-pills" role="group" aria-label="Channel Filter">
+              @for (ch of channelOptions; track ch) {
+                <button
+                  type="button"
+                  class="pill-btn"
+                  [class.selected]="store.selectedChannel() === ch"
+                  (click)="onChannelChange(ch)"
+                >
+                  {{ ch || 'All Channels' }}
+                </button>
+              }
+            </div>
+
+            <button type="button" class="primary-btn" (click)="refresh()" [disabled]="store.loading()">
+              {{ store.loading() ? 'Syncing...' : 'Refresh Portal' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Request Telemetry Bar -->
+      <div class="telemetry-strip">
+        <div class="telemetry-item">
+          <span class="t-label">Trace X-Request-ID</span>
+          <span class="t-val mono">{{ store.lastRequestId() }}</span>
+        </div>
+        <div class="telemetry-item">
+          <span class="t-label">Round-Trip Latency</span>
+          <span class="t-val mono">{{ store.lastLatencyMs() !== null ? store.lastLatencyMs() + ' ms' : '—' }}</span>
+        </div>
+        @if (store.kpis(); as kpi) {
+          <div class="telemetry-item">
+            <span class="t-label">Cache State</span>
+            <span class="cache-tag mono" [class.hit]="kpi.cache.startsWith('HIT')">{{ kpi.cache }}</span>
+          </div>
+        }
+        <div class="telemetry-item right-align">
+          <span class="t-label">Creator</span>
+          <span class="t-val">{{ creatorName }} &bull; <a href="mailto:{{ creatorEmail }}">{{ creatorEmail }}</a></span>
+        </div>
+      </div>
+    </section>
+
+    @if (store.error(); as errMsg) {
+      <div class="error-alert" role="alert">
+        <strong>Request Blocked:</strong> {{ errMsg }}
+      </div>
+    }
+
+    <!-- TAB 1: EXECUTIVE PORTAL (FIRST PAGE) -->
+    @if (activeTab() === 'overview') {
+      @if (store.kpis(); as kpi) {
+        <!-- 4-Card KPI Bento Grid -->
+        <section class="kpi-grid" aria-label="Key Performance Indicators">
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Total Ad Spend</span>
+              <span class="kpi-chip neutral mono">NUMERIC(14,4)</span>
+            </div>
+            <div class="kpi-value mono">{{ kpi.spend | currency:'USD':'symbol':'1.2-4' }}</div>
+            <div class="kpi-foot">
+              <span>CPA: <strong class="mono">${{ store.cpaFormatted() }}</strong></span>
+              <span class="dot-sep">&bull;</span>
+              <span>Zero float drift</span>
+            </div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Attributed Revenue</span>
+              <span class="kpi-chip success">+{{ kpi.roi_percent }}% ROI</span>
+            </div>
+            <div class="kpi-value mono">{{ kpi.revenue | currency:'USD':'symbol':'1.2-4' }}</div>
+            <div class="kpi-foot">
+              <span>Channel: <strong>{{ store.selectedChannel() || 'All Channels' }}</strong></span>
+            </div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Total Impressions</span>
+              <span class="kpi-chip info">{{ kpi.ctr_percent }}% CTR</span>
+            </div>
+            <div class="kpi-value mono">{{ kpi.impressions | number }}</div>
+            <div class="kpi-foot">
+              <span>Verified Clicks: <strong class="mono">{{ kpi.clicks | number }}</strong></span>
+            </div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Conversions</span>
+              <span class="kpi-chip info">{{ store.conversionRatePct() }}% CVR</span>
+            </div>
+            <div class="kpi-value mono">{{ kpi.conversions | number }}</div>
+            <div class="kpi-foot">
+              <span>Funnel invariant verified</span>
+            </div>
+          </article>
+        </section>
+
+        <!-- Dual Analytical Grid: Funnel & Channel Breakdown + SRM Experiment Gate -->
+        <section class="analytics-grid">
+          <!-- Left Column: Conversion Funnel + Channel Table -->
+          <div class="panel-stack">
+            <article class="surface-card">
+              <div class="card-header">
+                <div>
+                  <h2>Attribution Conversion Funnel</h2>
+                  <p class="card-sub">DB-enforced monotonic invariants (<code class="mono">conversions &le; clicks &le; impressions</code>)</p>
+                </div>
+                <span class="pill-tag">Partitioned Raw Events</span>
+              </div>
+
+              <div class="funnel-viz">
+                <div class="funnel-step">
+                  <div class="funnel-meta">
+                    <span class="step-name">1. Impressions</span>
+                    <span class="step-num mono">{{ kpi.impressions | number }} (100%)</span>
+                  </div>
+                  <div class="funnel-track">
+                    <div class="funnel-bar impr" [style.width.%]="funnelWidths().imprPct"></div>
+                  </div>
+                </div>
+
+                <div class="funnel-step">
+                  <div class="funnel-meta">
+                    <span class="step-name">2. Ad Clicks</span>
+                    <span class="step-num mono">{{ kpi.clicks | number }} ({{ kpi.ctr_percent }}% CTR)</span>
+                  </div>
+                  <div class="funnel-track">
+                    <div class="funnel-bar clicks" [style.width.%]="funnelWidths().clickPct"></div>
+                  </div>
+                </div>
+
+                <div class="funnel-step">
+                  <div class="funnel-meta">
+                    <span class="step-name">3. Conversions</span>
+                    <span class="step-num mono">{{ kpi.conversions | number }} ({{ store.conversionRatePct() }}% CVR)</span>
+                  </div>
+                  <div class="funnel-track">
+                    <div class="funnel-bar conv" [style.width.%]="funnelWidths().convPct"></div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="surface-card">
+              <div class="card-header">
+                <div>
+                  <h2>Channel Performance Breakdown</h2>
+                  <p class="card-sub">Click any channel row to isolate KPIs &amp; experiment split</p>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table class="channel-table">
+                  <thead>
+                    <tr>
+                      <th>Channel</th>
+                      <th class="num">Spend</th>
+                      <th class="num">ROI</th>
+                      <th class="num">CTR</th>
+                      <th>SRM Gate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of store.channels(); track row.channel) {
+                      <tr
+                        (click)="onChannelChange(row.channel)"
+                        [class.active-row]="store.selectedChannel() === row.channel"
+                      >
+                        <td><strong>{{ row.channel }}</strong></td>
+                        <td class="num mono">${{ row.spend | number:'1.2-2' }}</td>
+                        <td class="num mono">{{ row.roi_percent }}%</td>
+                        <td class="num mono">{{ row.ctr_percent }}%</td>
+                        <td>
+                          @if (row.experiment?.srm_detected) {
+                            <span class="status-badge danger">SRM Quarantined</span>
+                          } @else if (row.experiment?.is_significant) {
+                            <span class="status-badge success">+{{ row.experiment?.relative_lift_pct }}% Lift</span>
+                          } @else {
+                            <span class="status-badge neutral">Inconclusive</span>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+
+          <!-- Right Column: Experiment Lift & SRM Gate -->
+          @if (store.lift(); as exp) {
+            <article class="surface-card experiment-card" [class.srm-alert]="exp.srm_detected">
+              <div class="card-header">
+                <div>
+                  <h2>A/B Experiment Readout</h2>
+                  <p class="card-sub">
+                    Two-Proportion Z-Test (α = 0.05) gated by 1-df χ² SRM check
+                  </p>
+                </div>
+                <span
+                  class="status-badge lg"
+                  [class.danger]="exp.srm_detected"
+                  [class.success]="exp.is_significant"
+                  [class.neutral]="!exp.srm_detected && !exp.is_significant"
+                >
+                  {{ store.liftBadge() }}
+                </span>
+              </div>
+
+              @if (exp.srm_detected) {
+                <div class="srm-banner" role="alert">
+                  <div class="srm-title">
+                    Traffic Split Anomaly Detected (χ² = {{ exp.srm_chi_square | number:'1.2-4' }} &gt; 10.828)
+                  </div>
+                  <p>
+                    Control and treatment impression allocations deviate significantly from the expected 50/50 split
+                    (<code class="mono">p &lt; 0.001</code>). Conversion lift metrics are quarantined until traffic routing bias is resolved.
+                    Select <strong>Search</strong> or <strong>Shopping</strong> above to inspect uncorrupted experiment splits.
+                  </p>
+                </div>
+              } @else if (exp.is_significant) {
+                <div class="clean-banner">
+                  <strong>Split Integrity Verified:</strong> No Sample Ratio Mismatch detected (χ² = {{ exp.srm_chi_square }} ≤ 10.828).
+                  Treatment demonstrates statistically significant conversion lift.
+                </div>
+              } @else {
+                <div class="neutral-banner">
+                  <strong>Split Integrity Verified:</strong> Traffic allocation is balanced (χ² = {{ exp.srm_chi_square }}),
+                  but observed lift is not yet statistically significant (<code class="mono">p = {{ exp.p_value }}</code>).
+                </div>
+              }
+
+              <div class="comparison-chart">
+                <div class="chart-row">
+                  <div class="chart-label">
+                    <span>Control Arm</span>
+                    <strong class="mono">{{ exp.control_cvr }}%</strong>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill control" [style.width.%]="barScale().controlPct"></div>
+                  </div>
+                </div>
+
+                <div class="chart-row">
+                  <div class="chart-label">
+                    <span>Treatment Arm</span>
+                    <strong class="mono">{{ exp.treatment_cvr }}%</strong>
+                  </div>
+                  <div class="bar-track">
+                    <div
+                      class="bar-fill"
+                      [class.treatment]="!exp.srm_detected && exp.is_significant"
+                      [class.quarantined]="exp.srm_detected"
+                      [class.neutral-bar]="!exp.srm_detected && !exp.is_significant"
+                      [style.width.%]="barScale().treatmentPct"
+                    ></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="stats-grid">
+                <div class="stat-box">
+                  <span class="stat-k">Relative Lift</span>
+                  <strong class="stat-v mono">{{ exp.relative_lift_pct }}%</strong>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-k">Z-Score</span>
+                  <strong class="stat-v mono">{{ exp.z_score }}</strong>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-k">P-Value</span>
+                  <strong class="stat-v mono">{{ exp.p_value }}</strong>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-k">SRM χ² (Threshold 10.828)</span>
+                  <strong class="stat-v mono">{{ exp.srm_chi_square | number:'1.2-4' }}</strong>
+                </div>
+              </div>
+            </article>
+          }
+        </section>
+      }
+    }
+
+    <!-- TAB 2: LIVE INGESTION & IDEMPOTENCY TESTER -->
+    @if (activeTab() === 'ingestion') {
+      <section class="surface-card ingestion-panel">
+        <div class="card-header">
+          <div>
+            <h2>Live Event Ingestion &amp; Idempotency Console</h2>
+            <p class="card-sub">
+              Tests <code class="mono">POST /v1/events/batch</code> with <code class="mono">Decimal(14,4)</code> serialization,
+              <code class="mono">Idempotency-Key</code> replay protection, and funnel invariant checks.
+            </p>
+          </div>
+          <span class="pill-tag">HTTP 202 / 422</span>
+        </div>
+
+        <div class="form-grid">
+          <label>
+            Campaign
+            <select [(ngModel)]="ingestCampaignId">
+              @for (c of store.campaigns(); track c.campaign_id) {
+                <option [value]="c.campaign_id">#{{ c.campaign_id }} — {{ c.campaign_name }}</option>
+              }
+            </select>
+          </label>
+          <label>
+            Metric Date
+            <input type="date" [(ngModel)]="ingestDate" class="mono" />
+          </label>
+          <label>
+            Impressions
+            <input type="number" [(ngModel)]="ingestImpressions" min="0" class="mono" />
+          </label>
+          <label>
+            Clicks (&le; Impressions)
+            <input type="number" [(ngModel)]="ingestClicks" min="0" class="mono" />
+          </label>
+          <label>
+            Conversions (&le; Clicks)
+            <input type="number" [(ngModel)]="ingestConversions" min="0" class="mono" />
+          </label>
+          <label>
+            Spend (USD Decimal)
+            <input type="text" [(ngModel)]="ingestSpend" class="mono" />
+          </label>
+          <label>
+            Revenue (USD Decimal)
+            <input type="text" [(ngModel)]="ingestRevenue" class="mono" />
+          </label>
+          <label>
+            Idempotency-Key
+            <input type="text" [(ngModel)]="ingestIdempotencyKey" class="mono" />
+          </label>
+        </div>
+
+        <div class="ingest-actions">
+          <button type="button" class="primary-btn" (click)="submitValidEvent(true)" [disabled]="store.ingestLoading()">
+            Submit New Event Batch
+          </button>
+          <button type="button" class="secondary-btn" (click)="replayIdempotentEvent()" [disabled]="store.ingestLoading()">
+            Replay Same Idempotency-Key
+          </button>
+          <button type="button" class="danger-outline-btn" (click)="testInvalidFunnel()" [disabled]="store.ingestLoading()">
+            Test Invalid Funnel (clicks &gt; impressions)
+          </button>
+        </div>
+
+        @if (store.lastIngestTrace(); as trace) {
+          <div class="trace-box">
+            <div class="trace-meta">
+              <span class="status-badge" [class.success]="trace.status === 202" [class.danger]="trace.status >= 400">
+                HTTP {{ trace.status }}
+              </span>
+              <span class="mono">X-Request-ID: {{ trace.requestId }}</span>
+              <span class="mono">Latency: {{ trace.latencyMs }} ms</span>
+            </div>
+            <pre class="mono">{{ trace.body | json }}</pre>
+          </div>
+        }
+      </section>
+    }
+
+    <!-- TAB 3: PRODUCTION SYSTEM ARCHITECTURE -->
+    @if (activeTab() === 'architecture') {
+      <section class="arch-grid">
+        <article class="surface-card">
+          <h3>8 Production Hardening Guarantees</h3>
+          <ul class="arch-list">
+            <li><strong>Decimal Billing Precision:</strong> <code class="mono">NUMERIC(14,4)</code> in PostgreSQL paired with Python <code class="mono">Decimal</code> prevents IEEE-754 rounding drift.</li>
+            <li><strong>Atomic Redis Sliding-Window Rate Limiter:</strong> Custom Lua script (<code class="mono">ZREMRANGEBYSCORE + ZCARD + ZADD</code>) eliminates fixed-window boundary bursts.</li>
+            <li><strong>Exact RETURNING Deduplication:</strong> <code class="mono">ON CONFLICT (event_id, metric_date) DO NOTHING RETURNING event_id</code> yields exact insert counts.</li>
+            <li><strong>Peppered HMAC-SHA256 Auth:</strong> Server-side peppered HMAC digests verified with constant-time <code class="mono">hmac.compare_digest</code>.</li>
+            <li><strong>Singleflight Cache Stampede Protection:</strong> Distributed <code class="mono">SET NX PX</code> lock coalesces concurrent cache misses.</li>
+            <li><strong>Debounced Materialized View Refresher:</strong> Offloads <code class="mono">REFRESH MATERIALIZED VIEW CONCURRENTLY</code> into an async Redis-coordinated worker.</li>
+            <li><strong>End-to-End Request Tracing:</strong> <code class="mono">X-Request-ID</code> middleware propagates trace IDs across API logs and client headers.</li>
+            <li><strong>Prometheus &amp; Grafana Observability:</strong> Native <code class="mono">/metrics</code> instrumentation with pre-wired p95 latency and 429 spike alert rules.</li>
+          </ul>
+        </article>
+
+        <article class="surface-card">
+          <h3>Deployment &amp; Verification Endpoints</h3>
+          <div class="endpoint-list">
+            <div class="ep-item">
+              <span class="method post">POST</span>
+              <code class="mono">/v1/events/batch</code>
+              <span>Idempotent Decimal ingestion</span>
+            </div>
+            <div class="ep-item">
+              <span class="method get">GET</span>
+              <code class="mono">/v1/analytics/kpis</code>
+              <span>Stampede-protected KPI readout</span>
+            </div>
+            <div class="ep-item">
+              <span class="method get">GET</span>
+              <code class="mono">/v1/analytics/experiment-lift</code>
+              <span>SRM-gated A/B Z-test</span>
+            </div>
+            <div class="ep-item">
+              <span class="method get">GET</span>
+              <code class="mono">/v1/analytics/channels</code>
+              <span>Multi-channel breakdown</span>
+            </div>
+            <div class="ep-item">
+              <span class="method get">GET</span>
+              <code class="mono">/metrics</code>
+              <span>Prometheus scrape target</span>
+            </div>
+          </div>
+          <div class="quick-links">
+            <a href="./v1/health" target="_blank" rel="noopener" class="secondary-btn">API Health JSON</a>
+            <a href="./metrics" target="_blank" rel="noopener" class="secondary-btn">Prometheus /metrics</a>
+          </div>
+        </article>
+      </section>
+    }
+
+    <!-- Executive Footer with Creator Attribution -->
+    <footer class="portal-footer">
+      <div class="footer-left">
+        <div class="footer-creator">
+          <span class="footer-label">Project Creator &amp; Architect</span>
+          <strong>{{ creatorName }}</strong>
+        </div>
+        <div class="footer-contact">
+          <a href="mailto:{{ creatorEmail }}" class="email-link mono">{{ creatorEmail }}</a>
+          <button type="button" class="copy-btn" (click)="copyEmail()">
+            {{ emailCopied() ? 'Copied' : 'Copy Email' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="footer-right">
+        <span class="tech-tag">FastAPI</span>
+        <span class="tech-tag">PostgreSQL 16 Partitioned</span>
+        <span class="tech-tag">Redis Lua</span>
+        <span class="tech-tag">Angular Signals</span>
+        <span class="tech-tag">GitHub CI Ready</span>
+      </div>
+    </footer>
+  </main>
+</div>
